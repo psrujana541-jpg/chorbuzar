@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useSocket } from '../context/SocketContext';
 import RoleCard from '../components/RoleCard';
 import Avatar from '../components/Avatar';
+import { soundManager } from '../utils/soundEffects';
 import { Send, Clock, MessageSquare, ArrowRight, Smile } from 'lucide-react';
 
 const QUICK_CLUE_EMOJIS = [
@@ -46,6 +47,9 @@ export default function ClueScreen() {
   useEffect(() => {
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
+        if (prev <= 10 && prev > 1) {
+          soundManager.playTimerTick();
+        }
         if (prev <= 1) {
           clearInterval(timer);
           if (isHost) startVoting();
@@ -72,6 +76,7 @@ export default function ClueScreen() {
   };
 
   const handleAddEmoji = (emoji) => {
+    soundManager.playClick();
     setClueText((prev) => (prev ? `${prev} ${emoji}` : emoji));
   };
 

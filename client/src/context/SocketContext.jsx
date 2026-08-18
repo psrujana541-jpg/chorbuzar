@@ -71,6 +71,11 @@ export const SocketProvider = ({ children }) => {
     socket.emit('start_round');
   };
 
+  const updateSettings = ({ clueTimer, votingTimer }) => {
+    if (!socket) return;
+    socket.emit('update_settings', { clueTimer, votingTimer });
+  };
+
   const submitClue = (clueText) => {
     if (!socket) return;
     socket.emit('submit_clue', { clueText });
@@ -119,6 +124,7 @@ export const SocketProvider = ({ children }) => {
         createRoom,
         joinRoom,
         startRound,
+        updateSettings,
         submitClue,
         startVoting,
         castVote,

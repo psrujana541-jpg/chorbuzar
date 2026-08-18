@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import { useSocket } from '../context/SocketContext';
 import Avatar from '../components/Avatar';
 import Scoreboard from '../components/Scoreboard';
+import { soundManager } from '../utils/soundEffects';
 import { Play } from 'lucide-react';
 
 export default function RevealScreen() {
@@ -12,14 +13,17 @@ export default function RevealScreen() {
   const players = roomState?.players || [];
   const isCorrect = lastResult?.isCorrect || false;
 
-  // Trigger celebratory confetti on reveal
+  // Trigger celebratory confetti & sound effects on reveal
   useEffect(() => {
     if (isCorrect) {
+      soundManager.playVictoryFanfare();
       confetti({
         particleCount: 100,
         spread: 70,
         origin: { y: 0.6 }
       });
+    } else {
+      soundManager.playThiefEscape();
     }
   }, [isCorrect]);
 

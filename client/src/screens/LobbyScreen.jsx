@@ -1,20 +1,29 @@
 import React, { useState } from 'react';
 import { useSocket } from '../context/SocketContext';
 import Avatar from '../components/Avatar';
-import { Copy, Check, Users, Play, Crown, AlertCircle } from 'lucide-react';
+import { Copy, Check, Users, Play, Crown, AlertCircle, Settings, Clock } from 'lucide-react';
 
 export default function LobbyScreen() {
-  const { roomState, isHost, startRound, errorMessage } = useSocket();
+  const { roomState, isHost, startRound, updateSettings, errorMessage } = useSocket();
   const [copied, setCopied] = useState(false);
 
   const players = roomState?.players || [];
   const roomCode = roomState?.code || '';
+  const settings = roomState?.settings || { clueTimer: 60, votingTimer: 45 };
   const canStart = players.length >= 4;
 
   const handleCopyCode = () => {
     navigator.clipboard.writeText(roomCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleClueTimerChange = (clueTimer) => {
+    updateSettings({ clueTimer, votingTimer: settings.votingTimer });
+  };
+
+  const handleVotingTimerChange = (votingTimer) => {
+    updateSettings({ clueTimer: settings.clueTimer, votingTimer });
   };
 
   return (
@@ -44,6 +53,72 @@ export default function LobbyScreen() {
           {errorMessage}
         </div>
       )}
+
+      {/* Host Customizable House Rules */}
+      <div className="bg-white dark:bg-slate-800/90 rounded-card p-5 border border-blue-100 dark:border-slate-700 shadow-card space-y-3 transition-colors">
+        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-700 pb-2.5">
+          <Settings className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+          <h3 className="font-heading font-bold text-slate-800 dark:text-slate-100 text-sm">
+            House Rules &amp; Timers {isHost ? '(Host Controls)' : '(Room Settings)'}
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          {/* Clue Phase Timer Selector */}
+          <div className="space-y-1.5 bg-blue-50/50 dark:bg-slate-900/60 p-3 rounded-2xl border border-blue-100/80 dark:border-slate-700/80">
+            <span className="font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 text-blue-500" /> Clues Timer
+            </span>
+            {isHost ? (
+              <div className="flex gap-1">
+                {[30, 45, 60, 90].map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => handleClueTimerChange(t)}
+                    className={`flex-1 py-1 rounded-lg font-bold text-[11px] transition-all btn-bounce ${
+                      settings.clueTimer === t
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {t}s
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="font-bold text-blue-700 dark:text-blue-300 text-sm">{settings.clueTimer} Seconds</div>
+            )}
+          </div>
+
+          {/* Voting Phase Timer Selector */}
+          <div className="space-y-1.5 bg-blue-50/50 dark:bg-slate-900/60 p-3 rounded-2xl border border-blue-100/80 dark:border-slate-700/80">
+            <span className="font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 text-cyan-500" /> Voting Timer
+            </span>
+            {isHost ? (
+              <div className="flex gap-1">
+                {[30, 45, 60].map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => handleVotingTimerChange(t)}
+                    className={`flex-1 py-1 rounded-lg font-bold text-[11px] transition-all btn-bounce ${
+                      settings.votingTimer === t
+                        ? 'bg-cyan-600 text-white shadow-xs'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {t}s
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="font-bold text-cyan-700 dark:text-cyan-300 text-sm">{settings.votingTimer} Seconds</div>
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* Players List Card */}
       <div className="bg-white dark:bg-slate-800/90 rounded-card p-5 border border-blue-100 dark:border-slate-700 shadow-card space-y-4 transition-colors">

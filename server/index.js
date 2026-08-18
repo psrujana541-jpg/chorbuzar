@@ -43,6 +43,7 @@ function getPublicRoomState(room) {
     players: publicPlayers,
     phase: room.phase,
     round: room.round,
+    settings: room.settings || { clueTimer: 60, votingTimer: 45 },
     clues: room.clues,
     votes: room.votes,
     policeGuess: room.policeGuess,
@@ -101,6 +102,17 @@ io.on('connection', (socket) => {
     }
 
     console.log(`[Player Joined] ${playerName} joined room ${room.code}`);
+  });
+
+  // Update House Rules / Room Settings
+  socket.on('update_settings', ({ clueTimer, votingTimer }) => {
+    const room = gameManager.getRoomBySocketId(socket.id);
+    if (!room) return;
+
+    const updatedRoom = gameManager.updateSettings(room.code, socket.id, { clueTimer, votingTimer });
+    if (updatedRoom) {
+      io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+    }
   });
 
   // Start Round

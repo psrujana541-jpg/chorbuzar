@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTheme } from '../context/ThemeContext';
-import { Sun, Moon } from 'lucide-react';
+import { soundManager } from '../utils/soundEffects';
+import { Sun, Moon, Volume2, VolumeX } from 'lucide-react';
 
 const PHASES = [
   { key: 'lobby', label: 'Lobby' },
@@ -12,7 +13,16 @@ const PHASES = [
 
 export default function PhaseTracker({ currentPhase = 'lobby', round = 0, roomCode = '' }) {
   const { isDark, toggleTheme } = useTheme();
+  const [isMuted, setIsMuted] = useState(soundManager.isMuted());
   const currentIndex = PHASES.findIndex(p => p.key === currentPhase);
+
+  const handleToggleMute = () => {
+    const muted = soundManager.toggleMute();
+    setIsMuted(muted);
+    if (!muted) {
+      soundManager.playClick();
+    }
+  };
 
   return (
     <div className="w-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-blue-100 dark:border-blue-900/60 py-3 px-4 sticky top-0 z-30 shadow-sm transition-colors">
@@ -30,15 +40,28 @@ export default function PhaseTracker({ currentPhase = 'lobby', round = 0, roomCo
             )}
           </div>
           
-          <div className="flex items-center gap-3">
-            <span className="text-blue-600 dark:text-blue-400 font-bold uppercase tracking-wider text-[11px]">
+          <div className="flex items-center gap-2">
+            <span className="text-blue-600 dark:text-blue-400 font-bold uppercase tracking-wider text-[11px] mr-1">
               {PHASES[currentIndex]?.label || 'Waiting'}
             </span>
+
+            {/* Audio Mute Toggle Button */}
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              className="p-1.5 rounded-full bg-blue-50 dark:bg-slate-800 text-blue-700 dark:text-blue-300 hover:scale-105 transition-all btn-bounce border border-blue-200 dark:border-blue-700 shadow-2xs"
+              title={isMuted ? 'Unmute Sound Effects' : 'Mute Sound Effects'}
+            >
+              {isMuted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+            </button>
 
             {/* Dark / Light Toggle Button */}
             <button
               type="button"
-              onClick={toggleTheme}
+              onClick={() => {
+                soundManager.playClick();
+                toggleTheme();
+              }}
               className="p-1.5 rounded-full bg-blue-50 dark:bg-slate-800 text-blue-700 dark:text-blue-300 hover:scale-105 transition-all btn-bounce border border-blue-200 dark:border-blue-700 shadow-2xs"
               title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >

@@ -1,3 +1,5 @@
+const redisStore = require('./redisStore');
+
 const ROLE_DEFINITIONS = {
   king: { title: 'King', points: 1000, color: '#F2A623', badge: '👑', description: 'The Ruler. Holds supreme authority and collects 1000 pts.' },
   queen: { title: 'Queen', points: 800, color: '#F2A623', badge: '👸', description: 'The Royalty. Holds royal wisdom and collects 800 pts.' },
@@ -53,6 +55,10 @@ class GameManager {
       ],
       phase: 'lobby', // lobby, clues, voting, police_guess, reveal
       round: 0,
+      settings: {
+        clueTimer: 60, // 30, 45, 60, 90
+        votingTimer: 45 // 30, 45, 60
+      },
       roles: {}, // socketId -> role string
       clues: [], // list of { id, senderId, senderName, text, timestamp }
       votes: {}, // voterSocketId -> suspectSocketId
@@ -62,6 +68,21 @@ class GameManager {
     };
 
     this.rooms.set(code, room);
+    redisStore.saveRoom(code, room);
+    return room;
+  }
+
+  updateSettings(code, hostSocketId, newSettings) {
+    const room = this.getRoom(code);
+    if (!room || room.hostId !== hostSocketId || room.phase !== 'lobby') return null;
+
+    if (newSettings.clueTimer) {
+      room.settings.clueTimer = Math.max(15, Math.min(180, Number(newSettings.clueTimer)));
+    }
+    if (newSettings.votingTimer) {
+      room.settings.votingTimer = Math.max(15, Math.min(120, Number(newSettings.votingTimer)));
+    }
+    redisStore.saveRoom(code, room);
     return room;
   }
 
@@ -100,6 +121,7 @@ class GameManager {
       room.hostId = socketId;
     }
 
+    redisStore.saveRoom(code, room);
     return { room, player: newPlayer };
   }
 
@@ -134,6 +156,8 @@ class GameManager {
     }
 
     room.roles = rolesMap;
+    room.timerSeconds = room.settings?.clueTimer || 60;
+    redisStore.saveRoom(code, room);
     return room;
   }
 
@@ -154,6 +178,7 @@ class GameManager {
     };
 
     room.clues.push(clueObj);
+    redisStore.saveRoom(code, room);
     return clueObj;
   }
 
@@ -162,7 +187,8 @@ class GameManager {
     if (!room) return null;
     room.phase = 'voting';
     room.votes = {};
-    room.timerSeconds = 45; // 45s voting timer
+    room.timerSeconds = room.settings?.votingTimer || 45;
+    redisStore.saveRoom(code, room);
     return room;
   }
 
@@ -172,6 +198,7 @@ class GameManager {
 
     // Record vote
     room.votes[voterSocketId] = suspectSocketId;
+    redisStore.saveRoom(code, room);
     return room;
   }
 
@@ -179,6 +206,7 @@ class GameManager {
     const room = this.getRoom(code);
     if (!room) return null;
     room.phase = 'police_guess';
+    redisStore.saveRoom(code, room);
     return room;
   }
 
@@ -247,6 +275,7 @@ class GameManager {
       roles: room.roles
     };
 
+    redisStore.saveRoom(code, room);
     return room;
   }
 
@@ -261,6 +290,7 @@ class GameManager {
         room.players.splice(playerIndex, 1);
         if (room.players.length === 0) {
           this.rooms.delete(room.code);
+          redisStore.deleteRoom(room.code);
           return null;
         } else if (room.hostId === socketId) {
           // Reassign host
@@ -272,6 +302,7 @@ class GameManager {
         room.players[playerIndex].connected = false;
       }
     }
+    redisStore.saveRoom(room.code, room);
     return room;
   }
 }

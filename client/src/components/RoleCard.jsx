@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Sparkles } from 'lucide-react';
+import { soundManager } from '../utils/soundEffects';
 
 export default function RoleCard({ myRole }) {
   const [isFlipped, setIsFlipped] = useState(false);
 
   if (!myRole) return null;
+
+  const handleFlip = () => {
+    soundManager.playCardFlip();
+    setIsFlipped(!isFlipped);
+  };
 
   const roleThemeMap = {
     king: {
@@ -65,7 +71,7 @@ export default function RoleCard({ myRole }) {
     <div className="w-full max-w-sm mx-auto my-3">
       <div
         className="relative h-44 w-full cursor-pointer perspective-1000"
-        onClick={() => setIsFlipped(!isFlipped)}
+        onClick={handleFlip}
       >
         <div
           className={`relative w-full h-full duration-500 transform-style-3d transition-transform ${
