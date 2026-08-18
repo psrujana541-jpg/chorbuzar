@@ -73,160 +73,206 @@ io.on('connection', (socket) => {
 
   // Create Room
   socket.on('create_room', ({ playerName, avatar }) => {
-    const room = gameManager.createRoom(socket.id, playerName, avatar);
-    socket.join(room.code);
-    
-    socket.emit('room_created', { code: room.code });
-    io.to(room.code).emit('room_state', getPublicRoomState(room));
-    console.log(`[Room Created] Code: ${room.code} by ${playerName} (${socket.id})`);
+    try {
+      const room = gameManager.createRoom(socket.id, playerName, avatar);
+      socket.join(room.code);
+      
+      socket.emit('room_created', { code: room.code });
+      io.to(room.code).emit('room_state', getPublicRoomState(room));
+      console.log(`[Room Created] Code: ${room.code} by ${playerName} (${socket.id})`);
+    } catch (err) {
+      console.error('[Create Room Error]:', err);
+      socket.emit('error_message', 'Failed to create room. Please try again.');
+    }
   });
 
   // Join Room
   socket.on('join_room', ({ code, playerName, avatar }) => {
-    const result = gameManager.joinRoom(code, socket.id, playerName, avatar);
-    if (result.error) {
-      socket.emit('error_message', result.error);
-      return;
+    try {
+      const result = gameManager.joinRoom(code, socket.id, playerName, avatar);
+      if (result.error) {
+        socket.emit('error_message', result.error);
+        return;
+      }
+
+      const { room } = result;
+      socket.join(room.code);
+
+      socket.emit('joined_successfully', { code: room.code });
+      io.to(room.code).emit('room_state', getPublicRoomState(room));
+
+      // If reconnecting during active game, re-emit private role
+      if (result.reconnected && room.roles[socket.id]) {
+        const roleKey = room.roles[socket.id];
+        socket.emit('your_role', { roleKey, ...ROLE_DEFINITIONS[roleKey] });
+      }
+
+      console.log(`[Player Joined] ${playerName} joined room ${room.code}`);
+    } catch (err) {
+      console.error('[Join Room Error]:', err);
+      socket.emit('error_message', 'Failed to join room.');
     }
-
-    const { room } = result;
-    socket.join(room.code);
-
-    socket.emit('joined_successfully', { code: room.code });
-    io.to(room.code).emit('room_state', getPublicRoomState(room));
-
-    // If reconnecting during active game, re-emit private role
-    if (result.reconnected && room.roles[socket.id]) {
-      const roleKey = room.roles[socket.id];
-      socket.emit('your_role', { roleKey, ...ROLE_DEFINITIONS[roleKey] });
-    }
-
-    console.log(`[Player Joined] ${playerName} joined room ${room.code}`);
   });
 
   // Update House Rules / Room Settings
   socket.on('update_settings', ({ clueTimer, votingTimer }) => {
-    const room = gameManager.getRoomBySocketId(socket.id);
-    if (!room) return;
+    try {
+      const room = gameManager.getRoomBySocketId(socket.id);
+      if (!room) return;
 
-    const updatedRoom = gameManager.updateSettings(room.code, socket.id, { clueTimer, votingTimer });
-    if (updatedRoom) {
-      io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      const updatedRoom = gameManager.updateSettings(room.code, socket.id, { clueTimer, votingTimer });
+      if (updatedRoom) {
+        io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      }
+    } catch (err) {
+      console.error('[Update Settings Error]:', err);
     }
   });
 
   // Start Round
   socket.on('start_round', () => {
-    const room = gameManager.getRoomBySocketId(socket.id);
-    if (!room) return;
+    try {
+      const room = gameManager.getRoomBySocketId(socket.id);
+      if (!room) return;
 
-    if (room.hostId !== socket.id) {
-      socket.emit('error_message', 'Only the room host can start the round!');
-      return;
+      if (room.hostId !== socket.id) {
+        socket.emit('error_message', 'Only the room host can start the round!');
+        return;
+      }
+
+      const updatedRoom = gameManager.startRound(room.code);
+      if (updatedRoom.error) {
+        socket.emit('error_message', updatedRoom.error);
+        return;
+      }
+
+      // Broadcast state & private roles
+      io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      emitPrivateRoles(updatedRoom);
+      console.log(`[Round Started] Room ${room.code} - Round ${room.round}`);
+    } catch (err) {
+      console.error('[Start Round Error]:', err);
     }
-
-    const updatedRoom = gameManager.startRound(room.code);
-    if (updatedRoom.error) {
-      socket.emit('error_message', updatedRoom.error);
-      return;
-    }
-
-    // Broadcast state & private roles
-    io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
-    emitPrivateRoles(updatedRoom);
-    console.log(`[Round Started] Room ${room.code} - Round ${room.round}`);
   });
 
   // Submit Clue
   socket.on('submit_clue', ({ clueText }) => {
-    const room = gameManager.getRoomBySocketId(socket.id);
-    if (!room) return;
+    try {
+      const room = gameManager.getRoomBySocketId(socket.id);
+      if (!room) return;
 
-    const newClue = gameManager.addClue(room.code, socket.id, clueText);
-    if (newClue) {
-      io.to(room.code).emit('clue_posted', newClue);
-      io.to(room.code).emit('room_state', getPublicRoomState(room));
+      const newClue = gameManager.addClue(room.code, socket.id, clueText);
+      if (newClue) {
+        io.to(room.code).emit('clue_posted', newClue);
+        io.to(room.code).emit('room_state', getPublicRoomState(room));
+      }
+    } catch (err) {
+      console.error('[Submit Clue Error]:', err);
     }
   });
 
   // Start Voting Phase
   socket.on('start_voting', () => {
-    const room = gameManager.getRoomBySocketId(socket.id);
-    if (!room) return;
+    try {
+      const room = gameManager.getRoomBySocketId(socket.id);
+      if (!room) return;
 
-    const updatedRoom = gameManager.startVoting(room.code);
-    if (updatedRoom) {
-      io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      const updatedRoom = gameManager.startVoting(room.code);
+      if (updatedRoom) {
+        io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      }
+    } catch (err) {
+      console.error('[Start Voting Error]:', err);
     }
   });
 
   // Cast Vote
   socket.on('cast_vote', ({ suspectSocketId }) => {
-    const room = gameManager.getRoomBySocketId(socket.id);
-    if (!room) return;
+    try {
+      const room = gameManager.getRoomBySocketId(socket.id);
+      if (!room) return;
 
-    const updatedRoom = gameManager.castVote(room.code, socket.id, suspectSocketId);
-    if (updatedRoom) {
-      io.to(room.code).emit('vote_update', { voterId: socket.id, suspectId: suspectSocketId });
-      io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      const updatedRoom = gameManager.castVote(room.code, socket.id, suspectSocketId);
+      if (updatedRoom) {
+        io.to(room.code).emit('vote_update', { voterId: socket.id, suspectId: suspectSocketId });
+        io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      }
+    } catch (err) {
+      console.error('[Cast Vote Error]:', err);
     }
   });
 
   // Start Police Decision Phase
   socket.on('start_police_guess', () => {
-    const room = gameManager.getRoomBySocketId(socket.id);
-    if (!room) return;
+    try {
+      const room = gameManager.getRoomBySocketId(socket.id);
+      if (!room) return;
 
-    const updatedRoom = gameManager.startPoliceGuess(room.code);
-    if (updatedRoom) {
-      io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      const updatedRoom = gameManager.startPoliceGuess(room.code);
+      if (updatedRoom) {
+        io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      }
+    } catch (err) {
+      console.error('[Start Police Guess Error]:', err);
     }
   });
 
   // Police Official Guess
   socket.on('police_guess', ({ suspectSocketId }) => {
-    const room = gameManager.getRoomBySocketId(socket.id);
-    if (!room) return;
+    try {
+      const room = gameManager.getRoomBySocketId(socket.id);
+      if (!room) return;
 
-    const updatedRoom = gameManager.makePoliceGuess(room.code, socket.id, suspectSocketId);
-    if (updatedRoom?.error) {
-      socket.emit('error_message', updatedRoom.error);
-      return;
-    }
+      const updatedRoom = gameManager.makePoliceGuess(room.code, socket.id, suspectSocketId);
+      if (updatedRoom?.error) {
+        socket.emit('error_message', updatedRoom.error);
+        return;
+      }
 
-    if (updatedRoom) {
-      io.to(room.code).emit('round_result', updatedRoom.lastResult);
-      io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
-      console.log(`[Police Guess] Room ${room.code} - Result: Correct = ${updatedRoom.lastResult.isCorrect}`);
+      if (updatedRoom) {
+        io.to(room.code).emit('round_result', updatedRoom.lastResult);
+        io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+        console.log(`[Police Guess] Room ${room.code} - Result: Correct = ${updatedRoom.lastResult.isCorrect}`);
+      }
+    } catch (err) {
+      console.error('[Police Guess Error]:', err);
     }
   });
 
   // Next Round
   socket.on('next_round', () => {
-    const room = gameManager.getRoomBySocketId(socket.id);
-    if (!room) return;
+    try {
+      const room = gameManager.getRoomBySocketId(socket.id);
+      if (!room) return;
 
-    if (room.hostId !== socket.id) {
-      socket.emit('error_message', 'Only the room host can start the next round!');
-      return;
+      if (room.hostId !== socket.id) {
+        socket.emit('error_message', 'Only the room host can start the next round!');
+        return;
+      }
+
+      const updatedRoom = gameManager.startRound(room.code);
+      if (updatedRoom?.error) {
+        socket.emit('error_message', updatedRoom.error);
+        return;
+      }
+
+      io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
+      emitPrivateRoles(updatedRoom);
+    } catch (err) {
+      console.error('[Next Round Error]:', err);
     }
-
-    const updatedRoom = gameManager.startRound(room.code);
-    if (updatedRoom?.error) {
-      socket.emit('error_message', updatedRoom.error);
-      return;
-    }
-
-    io.to(room.code).emit('room_state', getPublicRoomState(updatedRoom));
-    emitPrivateRoles(updatedRoom);
   });
 
   // Handle Disconnect
   socket.on('disconnect', () => {
-    console.log(`[Socket Disconnected] Socket ID: ${socket.id}`);
-    const room = gameManager.handleDisconnect(socket.id);
-    if (room) {
-      io.to(room.code).emit('room_state', getPublicRoomState(room));
+    try {
+      console.log(`[Socket Disconnected] Socket ID: ${socket.id}`);
+      const room = gameManager.handleDisconnect(socket.id);
+      if (room) {
+        io.to(room.code).emit('room_state', getPublicRoomState(room));
+      }
+    } catch (err) {
+      console.error('[Disconnect Error]:', err);
     }
   });
 });
@@ -240,4 +286,3 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`✨ Thief and Police Game Server running on port ${PORT}`);
 });
-

@@ -11,10 +11,11 @@ export const SocketProvider = ({ children }) => {
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    // Determine socket backend URL (production vs dev)
-    const socketUrl = window.location.origin.includes('localhost:5173')
-      ? 'http://localhost:3000'
-      : window.location.origin;
+    // Determine socket backend URL (supports production environment variable VITE_SERVER_URL)
+    const socketUrl = import.meta.env.VITE_SERVER_URL ||
+      (window.location.origin.includes('localhost:5173')
+        ? 'http://localhost:3000'
+        : window.location.origin);
 
     const newSocket = io(socketUrl, {
       transports: ['websocket', 'polling'],

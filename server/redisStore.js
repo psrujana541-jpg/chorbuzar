@@ -10,10 +10,14 @@ class RedisStore {
 
     if (redisUrl) {
       try {
-        console.log(`📡 Connecting to Redis server at ${redisUrl}...`);
+        console.log(`📡 Connecting to Redis server...`);
         this.redisClient = new Redis(redisUrl, {
           maxRetriesPerRequest: 1,
-          enableOfflineQueue: false
+          enableOfflineQueue: false,
+          retryStrategy() {
+            // Do not retry indefinitely on error
+            return false;
+          }
         });
 
         this.redisClient.on('connect', () => {
@@ -22,60 +26,44 @@ class RedisStore {
         });
 
         this.redisClient.on('error', (err) => {
-          console.warn('⚠️ Redis Connection Warning (Using In-Memory Fallback):', err.message);
           this.isRedisConnected = false;
         });
       } catch (e) {
-        console.warn('⚠️ Redis initialization error (Using In-Memory Fallback):', e.message);
+        this.isRedisConnected = false;
       }
     } else {
-      console.log('ℹ️ No REDIS_URL configured. Running with standard high-performance In-Memory state store.');
+      console.log('ℹ️ Standard in-memory state store active.');
     }
   }
 
-  async saveRoom(code, room) {
+  saveRoom(code, room) {
     if (!code || !room) return;
     this.localCache.set(code, room);
 
     if (this.isRedisConnected && this.redisClient) {
       try {
-        // Expire room state automatically after 24 hours of inactivity
-        await this.redisClient.set(`room:${code}`, JSON.stringify(room), 'EX', 86400);
+        this.redisClient.set(`room:${code}`, JSON.stringify(room), 'EX', 86400).catch(() => {
+          this.isRedisConnected = false;
+        });
       } catch (err) {
-        console.warn(`[Redis Save Error] Code: ${code}`, err.message);
+        this.isRedisConnected = false;
       }
     }
   }
 
-  async getRoom(code) {
+  getRoom(code) {
     if (!code) return null;
-
-    if (this.isRedisConnected && this.redisClient) {
-      try {
-        const data = await this.redisClient.get(`room:${code}`);
-        if (data) {
-          const parsed = JSON.parse(data);
-          this.localCache.set(code, parsed);
-          return parsed;
-        }
-      } catch (err) {
-        console.warn(`[Redis Get Error] Code: ${code}`, err.message);
-      }
-    }
-
     return this.localCache.get(code) || null;
   }
 
-  async deleteRoom(code) {
+  deleteRoom(code) {
     if (!code) return;
     this.localCache.delete(code);
 
     if (this.isRedisConnected && this.redisClient) {
       try {
-        await this.redisClient.del(`room:${code}`);
-      } catch (err) {
-        console.warn(`[Redis Delete Error] Code: ${code}`, err.message);
-      }
+        this.redisClient.del(`room:${code}`).catch(() => {});
+      } catch (err) {}
     }
   }
 
