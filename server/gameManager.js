@@ -21,15 +21,28 @@ class GameManager {
       for (let i = 0; i < 4; i++) {
         code += chars.charAt(Math.floor(Math.random() * chars.length));
       }
-    } while (this.rooms.has(code));
+    } while (this.getRoom(code));
     return code;
   }
 
   getRoom(code) {
-    return this.rooms.get(code?.toUpperCase());
+    if (!code) return null;
+    const cleanCode = code.toString().trim().toUpperCase();
+    
+    // Check in-memory map
+    let room = this.rooms.get(cleanCode);
+    if (!room) {
+      // Check redisStore fallback
+      room = redisStore.getRoom(cleanCode);
+      if (room) {
+        this.rooms.set(cleanCode, room);
+      }
+    }
+    return room || null;
   }
 
   getRoomBySocketId(socketId) {
+    if (!socketId) return null;
     for (const [code, room] of this.rooms.entries()) {
       if (room.players.some(p => p.id === socketId)) {
         return room;
@@ -40,13 +53,15 @@ class GameManager {
 
   createRoom(socketId, name, avatar) {
     const code = this.generateRoomCode();
+    const cleanName = (name || '').trim() || 'Player 1';
+    
     const room = {
       code,
       hostId: socketId,
       players: [
         {
           id: socketId,
-          name: name.trim() || 'Player 1',
+          name: cleanName,
           avatar: avatar || { emoji: '👑', bg: '#FDE68A' },
           score: 0,
           isHost: true,
@@ -56,12 +71,12 @@ class GameManager {
       phase: 'lobby', // lobby, clues, voting, police_guess, reveal
       round: 0,
       settings: {
-        clueTimer: 60, // 30, 45, 60, 90
-        votingTimer: 45 // 30, 45, 60
+        clueTimer: 60,
+        votingTimer: 45
       },
-      roles: {}, // socketId -> role string
-      clues: [], // list of { id, senderId, senderName, text, timestamp }
-      votes: {}, // voterSocketId -> suspectSocketId
+      roles: {},
+      clues: [],
+      votes: {},
       policeGuess: null,
       lastResult: null,
       timerSeconds: 0
@@ -82,34 +97,54 @@ class GameManager {
     if (newSettings.votingTimer) {
       room.settings.votingTimer = Math.max(15, Math.min(120, Number(newSettings.votingTimer)));
     }
-    redisStore.saveRoom(code, room);
+    redisStore.saveRoom(room.code, room);
     return room;
   }
 
   joinRoom(code, socketId, name, avatar) {
-    const room = this.getRoom(code);
+    const cleanCode = (code || '').toString().trim().toUpperCase();
+    const cleanName = (name || '').trim() || 'Player';
+
+    const room = this.getRoom(cleanCode);
     if (!room) {
-      return { error: 'Room not found' };
+      return { error: 'Room not found. Please double-check the 4-letter code.' };
+    }
+
+    // Check if player is already in room with this socketId
+    const sameSocketPlayer = room.players.find(p => p.id === socketId);
+    if (sameSocketPlayer) {
+      sameSocketPlayer.name = cleanName;
+      sameSocketPlayer.avatar = avatar || sameSocketPlayer.avatar;
+      sameSocketPlayer.connected = true;
+      redisStore.saveRoom(room.code, room);
+      return { room, player: sameSocketPlayer };
     }
 
     if (room.phase !== 'lobby') {
-      // Check if this is a reconnecting player by name/avatar or if room is full
-      const existingPlayer = room.players.find(p => p.name.toLowerCase() === name.trim().toLowerCase());
+      // Reconnect check by name
+      const existingPlayer = room.players.find(p => p.name.toLowerCase() === cleanName.toLowerCase());
       if (existingPlayer && !existingPlayer.connected) {
         existingPlayer.id = socketId;
         existingPlayer.connected = true;
+        redisStore.saveRoom(room.code, room);
         return { room, reconnected: true };
       }
-      return { error: 'Game already in progress' };
+      return { error: 'Game round already in progress! Please wait for next round or lobby.' };
     }
 
     if (room.players.length >= 10) {
-      return { error: 'Room is full (max 10 players)' };
+      return { error: 'Room is full (max 10 players).' };
+    }
+
+    // Check duplicate name among active players
+    const duplicateName = room.players.find(p => p.name.toLowerCase() === cleanName.toLowerCase() && p.connected);
+    if (duplicateName) {
+      return { error: `The name "${cleanName}" is already taken in this room. Please pick another nickname.` };
     }
 
     const newPlayer = {
       id: socketId,
-      name: name.trim() || `Player ${room.players.length + 1}`,
+      name: cleanName,
       avatar: avatar || { emoji: '🦊', bg: '#FED7AA' },
       score: 0,
       isHost: room.players.length === 0,
@@ -121,16 +156,16 @@ class GameManager {
       room.hostId = socketId;
     }
 
-    redisStore.saveRoom(code, room);
+    redisStore.saveRoom(room.code, room);
     return { room, player: newPlayer };
   }
 
   startRound(code) {
     const room = this.getRoom(code);
-    if (!room) return null;
+    if (!room) return { error: 'Room not found' };
 
     if (room.players.length < 4) {
-      return { error: 'At least 4 players required to start!' };
+      return { error: 'At least 4 players are required to start the game!' };
     }
 
     room.round += 1;
@@ -139,7 +174,6 @@ class GameManager {
     room.votes = {};
     room.policeGuess = null;
     room.lastResult = null;
-    room.timerSeconds = 60; // 60s clue phase timer
 
     // Assign roles randomly
     const playerIds = room.players.map(p => p.id);
@@ -157,7 +191,7 @@ class GameManager {
 
     room.roles = rolesMap;
     room.timerSeconds = room.settings?.clueTimer || 60;
-    redisStore.saveRoom(code, room);
+    redisStore.saveRoom(room.code, room);
     return room;
   }
 
@@ -178,7 +212,7 @@ class GameManager {
     };
 
     room.clues.push(clueObj);
-    redisStore.saveRoom(code, room);
+    redisStore.saveRoom(room.code, room);
     return clueObj;
   }
 
@@ -188,7 +222,7 @@ class GameManager {
     room.phase = 'voting';
     room.votes = {};
     room.timerSeconds = room.settings?.votingTimer || 45;
-    redisStore.saveRoom(code, room);
+    redisStore.saveRoom(room.code, room);
     return room;
   }
 
@@ -196,9 +230,8 @@ class GameManager {
     const room = this.getRoom(code);
     if (!room || room.phase !== 'voting') return null;
 
-    // Record vote
     room.votes[voterSocketId] = suspectSocketId;
-    redisStore.saveRoom(code, room);
+    redisStore.saveRoom(room.code, room);
     return room;
   }
 
@@ -206,7 +239,7 @@ class GameManager {
     const room = this.getRoom(code);
     if (!room) return null;
     room.phase = 'police_guess';
-    redisStore.saveRoom(code, room);
+    redisStore.saveRoom(room.code, room);
     return room;
   }
 
@@ -214,14 +247,12 @@ class GameManager {
     const room = this.getRoom(code);
     if (!room || (room.phase !== 'police_guess' && room.phase !== 'voting')) return null;
 
-    // Verify socket is police
     if (room.roles[policeSocketId] !== 'police') {
       return { error: 'Only the Police player can make the official guess!' };
     }
 
     room.policeGuess = suspectSocketId;
 
-    // Evaluate Round
     let thiefSocketId = null;
     let policePlayer = null;
     let thiefPlayer = null;
@@ -237,7 +268,6 @@ class GameManager {
 
     const isCorrect = (suspectSocketId === thiefSocketId);
 
-    // Calculate round points breakdown
     const roundScores = {};
 
     room.players.forEach(p => {
@@ -275,7 +305,7 @@ class GameManager {
       roles: room.roles
     };
 
-    redisStore.saveRoom(code, room);
+    redisStore.saveRoom(room.code, room);
     return room;
   }
 
@@ -286,19 +316,16 @@ class GameManager {
     const playerIndex = room.players.findIndex(p => p.id === socketId);
     if (playerIndex !== -1) {
       if (room.phase === 'lobby') {
-        // Remove player in lobby
         room.players.splice(playerIndex, 1);
         if (room.players.length === 0) {
           this.rooms.delete(room.code);
           redisStore.deleteRoom(room.code);
           return null;
         } else if (room.hostId === socketId) {
-          // Reassign host
           room.players[0].isHost = true;
           room.hostId = room.players[0].id;
         }
       } else {
-        // Mark player disconnected during active game
         room.players[playerIndex].connected = false;
       }
     }
